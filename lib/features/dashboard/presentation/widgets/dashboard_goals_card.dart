@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/providers/currency_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../../core/widgets/animated_progress_bar.dart';
 import '../../../goals/data/goal_repository.dart';
 import '../../../goals/presentation/screens/goals_screen.dart';
 
@@ -96,11 +97,11 @@ class DashboardGoalsCard extends ConsumerWidget {
                     const SizedBox(height: 6),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
+                      child: AnimatedProgressBar(
                         value: summary.overallProgress,
                         minHeight: 6,
                         backgroundColor: isDark ? Colors.white10 : Colors.black12,
-                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF10B981)),
+                        color: const Color(0xFF10B981),
                       ),
                     ),
                   ],

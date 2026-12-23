@@ -14,6 +14,9 @@ class _SonnerEntry {
   final String undoLabel;
   final DateTime createdAt;
 
+  /// True while the card slides out. It is dropped once that ends.
+  bool leaving = false;
+
   _SonnerEntry({
     required this.id,
     required this.title,
@@ -78,7 +81,11 @@ class SonnerToastHost extends StatefulWidget {
 }
 
 class SonnerToastHostState extends State<SonnerToastHost> {
+  static const int _maxVisible = 3;
+
+  /// Newest first. Includes cards that are still sliding out.
   final List<_SonnerEntry> _toasts = [];
+  int _nextId = 0;
 
   void showToast({
     required String title,
@@ -89,7 +96,7 @@ class SonnerToastHostState extends State<SonnerToastHost> {
     Duration duration = const Duration(seconds: 4),
   }) {
     final entry = _SonnerEntry(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: '${_nextId++}',
       title: title,
       description: description,
       type: type,
@@ -100,8 +107,9 @@ class SonnerToastHostState extends State<SonnerToastHost> {
 
     setState(() {
       _toasts.insert(0, entry);
-      if (_toasts.length > 3) {
-        _toasts.removeLast();
+      final staying = _toasts.where((t) => !t.leaving).toList();
+      for (final extra in staying.skip(_maxVisible)) {
+        extra.leaving = true;
       }
     });
 
@@ -112,10 +120,18 @@ class SonnerToastHostState extends State<SonnerToastHost> {
     });
   }
 
+  /// Slides the toast out, then drops it.
   void removeToast(String id) {
     setState(() {
-      _toasts.removeWhere((t) => t.id == id);
+      for (final toast in _toasts) {
+        if (toast.id == id) toast.leaving = true;
+      }
     });
+  }
+
+  void _dropToast(String id) {
+    if (!mounted) return;
+    setState(() => _toasts.removeWhere((t) => t.id == id));
   }
 
   @override
@@ -138,7 +154,14 @@ class SonnerToastHostState extends State<SonnerToastHost> {
                 clipBehavior: Clip.none,
                 children: [
                   for (int i = _toasts.length - 1; i >= 0; i--)
-                    _buildToastCard(_toasts[i], i, isDark),
+                    _SonnerMotion(
+                      key: ValueKey(_toasts[i].id),
+                      // Cards on their way out don't push the others back.
+                      depth: _toasts.take(i).where((t) => !t.leaving).length,
+                      leaving: _toasts[i].leaving,
+                      onGone: () => _dropToast(_toasts[i].id),
+                      child: _buildToastCard(_toasts[i], isDark),
+                    ),
                 ],
               ),
             ),
@@ -147,109 +170,92 @@ class SonnerToastHostState extends State<SonnerToastHost> {
     );
   }
 
-  Widget _buildToastCard(_SonnerEntry toast, int index, bool isDark) {
-    // Emil Kowalski 3D cascade calculations
-    final scale = 1.0 - (index * 0.06);
-    final translateY = index * -8.0;
-    final opacity = (1.0 - (index * 0.22)).clamp(0.0, 1.0);
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
-      transform: Matrix4.translationValues(0, translateY, 0),
-      child: Transform.scale(
-        scale: scale,
-        alignment: Alignment.topCenter,
-        child: Opacity(
-          opacity: opacity,
-          child: Dismissible(
-            key: Key(toast.id),
-            direction: DismissDirection.up,
-            onDismissed: (_) => removeToast(toast.id),
-            child: Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E293B) : Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: isDark ? Colors.white.withValues(alpha: 0.12) : Colors.black.withValues(alpha: 0.08),
-                width: 1,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.1),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
-                ),
-              ],
+  Widget _buildToastCard(_SonnerEntry toast, bool isDark) {
+    return Dismissible(
+      key: Key(toast.id),
+      direction: DismissDirection.up,
+      onDismissed: (_) => _dropToast(toast.id),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isDark ? Colors.white.withValues(alpha: 0.12) : Colors.black.withValues(alpha: 0.08),
+            width: 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.1),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
             ),
-            child: Row(
-              children: [
-                _buildIcon(toast.type),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        toast.title,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white : const Color(0xFF0F172A),
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (toast.description != null && toast.description!.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          toast.description!,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isDark ? Colors.white60 : Colors.black54,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ],
+          ],
+        ),
+        child: Row(
+          children: [
+            _buildIcon(toast.type),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    toast.title,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-                if (toast.onUndo != null) ...[
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      toast.onUndo!();
-                      removeToast(toast.id);
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: const Color(0xFF10B981).withValues(alpha: 0.3),
-                        ),
+                  if (toast.description != null && toast.description!.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      toast.description!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.white60 : Colors.black54,
                       ),
-                      child: Text(
-                        toast.undoLabel,
-                        style: const TextStyle(
-                          color: Color(0xFF10B981),
-                          fontWeight: FontWeight.w700,
-                          fontSize: 11.5,
-                        ),
-                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (toast.onUndo != null) ...[
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  toast.onUndo!();
+                  removeToast(toast.id);
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.3),
                     ),
                   ),
-                ],
-              ],
+                  child: Text(
+                    toast.undoLabel,
+                    style: const TextStyle(
+                      color: Color(0xFF10B981),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
+            ],
+          ],
         ),
       ),
     );
@@ -295,5 +301,100 @@ class SonnerToastHostState extends State<SonnerToastHost> {
           child: const Icon(Icons.info_outline_rounded, color: Color(0xFF6366F1), size: 16),
         );
     }
+  }
+}
+
+/// Moves one toast: drops in with a slight bounce, shifts back when a newer
+/// one arrives, and slides out faster than it came.
+class _SonnerMotion extends StatefulWidget {
+  /// 0 for the front card, 1 for the one behind it, and so on.
+  final int depth;
+  final bool leaving;
+  final VoidCallback onGone;
+  final Widget child;
+
+  const _SonnerMotion({
+    super.key,
+    required this.depth,
+    required this.leaving,
+    required this.onGone,
+    required this.child,
+  });
+
+  @override
+  State<_SonnerMotion> createState() => _SonnerMotionState();
+}
+
+class _SonnerMotionState extends State<_SonnerMotion> with SingleTickerProviderStateMixin {
+  static const double _hiddenOffset = -110;
+
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 420),
+    reverseDuration: const Duration(milliseconds: 260),
+  );
+  late final Animation<double> _slide = CurvedAnimation(
+    parent: _controller,
+    curve: const Cubic(0.2, 1.2, 0.35, 1),
+    reverseCurve: Curves.easeOut,
+  );
+  late final Animation<double> _fade = CurvedAnimation(
+    parent: _controller,
+    curve: const Interval(0, 0.5),
+    reverseCurve: Curves.linear,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.forward();
+    if (widget.leaving) _leave();
+  }
+
+  @override
+  void didUpdateWidget(_SonnerMotion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.leaving && !oldWidget.leaving) _leave();
+  }
+
+  void _leave() {
+    _controller.reverse().whenComplete(() {
+      if (mounted) widget.onGone();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Emil Kowalski 3D cascade: cards behind sit higher, smaller and fainter.
+    return IgnorePointer(
+      ignoring: widget.leaving,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: widget.depth.toDouble()),
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+        child: widget.child,
+        builder: (context, depth, child) => AnimatedBuilder(
+          animation: _controller,
+          child: child,
+          builder: (context, child) => Transform.translate(
+            offset: Offset(0, depth * -8 + (1 - _slide.value) * _hiddenOffset),
+            child: Transform.scale(
+              scale: 1 - depth * 0.06,
+              alignment: Alignment.topCenter,
+              child: Opacity(
+                opacity: ((1 - depth * 0.22) * _fade.value).clamp(0.0, 1.0),
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

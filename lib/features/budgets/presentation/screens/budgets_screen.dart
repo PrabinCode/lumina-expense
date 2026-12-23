@@ -9,6 +9,7 @@ import '../../../../core/providers/currency_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/utils/icon_helper.dart';
+import '../../../../core/widgets/animated_progress_bar.dart';
 import '../../../../core/widgets/sonner_toast.dart';
 import '../../../recycle_bin/data/recycle_bin_repository.dart';
 import '../../../categories/data/category_repository.dart';
@@ -390,14 +391,12 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
                           const SizedBox(height: 12),
                           ClipRRect(
                             borderRadius: BorderRadius.circular(6),
-                            child: LinearProgressIndicator(
+                            child: AnimatedProgressBar(
                               value: (overallPercentage / 100).clamp(0.0, 1.0),
                               backgroundColor: isDark ? AppColors.darkSurfaceVariant : AppColors.lightSurfaceVariant,
-                              valueColor: AlwaysStoppedAnimation(
-                                overallRemaining < 0
-                                    ? AppColors.expense
-                                    : (overallPercentage >= 80 ? AppColors.warning : AppColors.primary),
-                              ),
+                              color: overallRemaining < 0
+                                  ? AppColors.expense
+                                  : (overallPercentage >= 80 ? AppColors.warning : AppColors.primary),
                               minHeight: 8,
                             ),
                           ),
@@ -552,10 +551,11 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
                                   const SizedBox(height: 12),
                                   ClipRRect(
                                     borderRadius: BorderRadius.circular(6),
-                                    child: LinearProgressIndicator(
+                                    child: AnimatedProgressBar(
+                                      key: ValueKey(budget.id),
                                       value: (item.percentage / 100).clamp(0.0, 1.0),
                                       backgroundColor: isDark ? AppColors.darkSurfaceVariant : AppColors.lightSurfaceVariant,
-                                      valueColor: AlwaysStoppedAnimation(statusColor),
+                                      color: statusColor,
                                       minHeight: 6,
                                     ),
                                   ),

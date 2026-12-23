@@ -9,6 +9,7 @@ import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/utils/icon_helper.dart';
 import '../../../../core/utils/query_parser.dart';
 import '../../../../core/widgets/bouncy.dart';
+import '../../../../core/widgets/new_item_reveal.dart';
 import '../../../../core/widgets/sonner_toast.dart';
 import '../../../recycle_bin/data/recycle_bin_repository.dart';
 import '../../../transactions/data/transaction_repository.dart';
@@ -30,6 +31,26 @@ class _RecentTransactionsListState extends ConsumerState<RecentTransactionsList>
   final Set<String> _selectedIds = {};
   bool _isSelectionMode = false;
   bool _isSearchExpanded = false;
+
+  /// Ids seen so far (null until the first load) and those still to reveal.
+  Set<String>? _knownIds;
+  final Set<String> _newIds = {};
+
+  /// Marks rows that were just created. Rows that show up for another reason
+  /// (first load, profile switch, restore, an older row moving up) don't count.
+  void _trackNewRows(List<TransactionWithDetails> transactions) {
+    final known = _knownIds;
+    if (known != null) {
+      final cutoff = DateTime.now().subtract(const Duration(seconds: 10));
+      final added = transactions
+          .where((t) => !known.contains(t.transaction.id) && t.transaction.createdAt.isAfter(cutoff))
+          .map((t) => t.transaction.id)
+          .toList();
+      // A bulk import should simply appear.
+      if (added.length <= 3) _newIds.addAll(added);
+    }
+    _knownIds = {...?known, ...transactions.map((t) => t.transaction.id)};
+  }
 
   void _toggleSelection(String id) {
     setState(() {
@@ -121,6 +142,7 @@ class _RecentTransactionsListState extends ConsumerState<RecentTransactionsList>
         const SizedBox(height: 8),
         transactionsAsync.when(
           data: (allTransactions) {
+            _trackNewRows(allTransactions);
             final filteredTransactions = _searchQuery.trim().isEmpty
                 ? allTransactions
                 : allTransactions.where((t) => QueryParser.evaluate(_searchQuery, t)).toList();
@@ -213,7 +235,7 @@ class _RecentTransactionsListState extends ConsumerState<RecentTransactionsList>
                       iconColor = AppColors.transfer;
                     }
 
-                    return Dismissible(
+                    final row = Dismissible(
                       key: Key(tx.id),
                       direction: _isSelectionMode ? DismissDirection.none : DismissDirection.horizontal,
                       background: Container(
@@ -407,6 +429,13 @@ class _RecentTransactionsListState extends ConsumerState<RecentTransactionsList>
                           ),
                         ),
                       );
+
+                    return NewItemReveal(
+                      key: ValueKey('reveal-${tx.id}'),
+                      isNew: _newIds.contains(tx.id),
+                      onRevealed: () => _newIds.remove(tx.id),
+                      child: row,
+                    );
                   },
                 ),
               ],

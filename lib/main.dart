@@ -225,8 +225,25 @@ class MainNavigationShell extends ConsumerStatefulWidget {
   ConsumerState<MainNavigationShell> createState() => _MainNavigationShellState();
 }
 
-class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
+class _MainNavigationShellState extends ConsumerState<MainNavigationShell> with SingleTickerProviderStateMixin {
   int _currentIndex = 0;
+
+  late final AnimationController _tabController =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 200), value: 1);
+  late final Animation<double> _tabFade = CurvedAnimation(parent: _tabController, curve: Curves.easeOut);
+
+  void _selectTab(int index) {
+    if (index == _currentIndex) return;
+    HapticFeedback.selectionClick();
+    setState(() => _currentIndex = index);
+    _tabController.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
 
   final List<Widget> _screens = const [
     DashboardScreen(),
@@ -262,9 +279,20 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
       body: SafeArea(
         top: false,
         bottom: false,
-        child: IndexedStack(
-          index: _currentIndex,
-          children: _screens,
+        child: AnimatedBuilder(
+          animation: _tabFade,
+          builder: (context, child) => Opacity(
+            opacity: _tabFade.value,
+            child: Transform.translate(offset: Offset(0, 8 * (1 - _tabFade.value)), child: child),
+          ),
+          child: IndexedStack(
+            index: _currentIndex,
+            children: [
+              // Hidden tabs pause, so their changes animate when you open them.
+              for (int i = 0; i < _screens.length; i++)
+                TickerMode(enabled: i == _currentIndex, child: _screens[i]),
+            ],
+          ),
         ),
       ),
       floatingActionButton: FloatingActionButton(
@@ -279,7 +307,7 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
-        onDestinationSelected: (index) => setState(() => _currentIndex = index),
+        onDestinationSelected: _selectTab,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.dashboard_outlined),

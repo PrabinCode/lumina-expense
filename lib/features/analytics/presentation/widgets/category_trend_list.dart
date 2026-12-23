@@ -3,6 +3,7 @@ import '../../../../core/database/app_database.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/utils/icon_helper.dart';
+import '../../../../core/widgets/animated_progress_bar.dart';
 import '../../domain/models/analytics_models.dart';
 
 class CategoryTrendList extends StatelessWidget {
@@ -142,10 +143,11 @@ class CategoryTrendList extends StatelessWidget {
                     const SizedBox(height: 8),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
+                      child: AnimatedProgressBar(
+                        key: ValueKey(category.id),
                         value: percentOfTotal.clamp(0.0, 1.0),
                         backgroundColor: isDark ? AppColors.darkSurfaceVariant : AppColors.lightSurfaceVariant,
-                        valueColor: AlwaysStoppedAnimation(color),
+                        color: color,
                         minHeight: 4,
                       ),
                     ),

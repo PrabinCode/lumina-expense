@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' as drift;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
@@ -9,6 +10,8 @@ import '../../../../core/providers/currency_provider.dart';
 import '../../../../core/services/app_review_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../../core/widgets/animated_progress_bar.dart';
+import '../../../../core/widgets/confetti_burst.dart';
 import '../../../../core/widgets/sonner_toast.dart';
 import '../../../recycle_bin/data/recycle_bin_repository.dart';
 import '../../data/goal_repository.dart';
@@ -23,6 +26,14 @@ class GoalsScreen extends ConsumerStatefulWidget {
 class _GoalsScreenState extends ConsumerState<GoalsScreen> {
   bool _showCompleted = false;
 
+  /// Goal whose deposit sheet is open or whose bar is still filling. Its
+  /// "completed" look waits until the bar is full.
+  String? _pendingGoalId;
+
+  /// Goal just reached. Stays listed for a moment under "In Progress".
+  String? _celebratedGoalId;
+  final Map<String, GlobalKey> _goalCardKeys = {};
+
   void _showAddGoalDialog({Goal? editGoal}) {
     showModalBottomSheet(
       context: context,
@@ -33,14 +44,52 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
     );
   }
 
-  void _showDepositWithdrawDialog(Goal goal, {required bool isDeposit}) {
-    showModalBottomSheet(
+  Future<void> _showDepositWithdrawDialog(Goal goal, {required bool isDeposit}) async {
+    final reviewService = ref.read(appReviewServiceProvider);
+    if (isDeposit && !goal.isCompleted) setState(() => _pendingGoalId = goal.id);
+    final reached = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (context) => _DepositWithdrawSheet(goal: goal, isDeposit: isDeposit),
     );
+    if (reached == true) {
+      await _celebrateGoal(goal, reviewService);
+    } else if (mounted && _pendingGoalId == goal.id) {
+      setState(() => _pendingGoalId = null);
+    }
+  }
+
+  /// Lets the bar fill, then pops the tick with confetti, a firm vibration and
+  /// its own message. The review prompt comes last so it doesn't cover it.
+  Future<void> _celebrateGoal(Goal goal, AppReviewService reviewService) async {
+    final animate = mounted && !MediaQuery.disableAnimationsOf(context);
+
+    if (animate) await Future<void>.delayed(const Duration(milliseconds: 700));
+
+    HapticFeedback.heavyImpact();
+    Sonner.success(
+      'Goal reached: "${goal.name}"',
+      description: '${CurrencyFormatter.format(goal.targetAmount)} saved',
+    );
+    if (mounted) {
+      setState(() {
+        if (_pendingGoalId == goal.id) _pendingGoalId = null;
+        _celebratedGoalId = goal.id;
+      });
+      final cardContext = _goalCardKeys[goal.id]?.currentContext;
+      if (cardContext != null && cardContext.mounted) {
+        ConfettiBurst.fireFrom(
+          cardContext,
+          colors: [Color(goal.colorValue), AppColors.income, AppColors.warning, AppColors.secondary, const Color(0xFFF472B6)],
+        );
+      }
+    }
+
+    await Future<void>.delayed(const Duration(milliseconds: 2400));
+    if (mounted && _celebratedGoalId == goal.id) setState(() => _celebratedGoalId = null);
+    await reviewService.recordGoalCompleted();
   }
 
   void _showGoalDetailsSheet(Goal goal) {
@@ -94,7 +143,13 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
     ref.watch(currencyProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final summaryAsync = ref.watch(goalsSummaryStreamProvider);
-    final goalsAsync = ref.watch(goalsStreamProvider(_showCompleted ? null : false));
+    final goalsAsync = ref.watch(goalsStreamProvider(null)).whenData(
+          (goals) => _showCompleted
+              ? goals
+              : goals
+                  .where((g) => !g.isCompleted || g.id == _pendingGoalId || g.id == _celebratedGoalId)
+                  .toList(),
+        );
 
     return Scaffold(
       appBar: AppBar(
@@ -166,11 +221,11 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
                       const SizedBox(height: 12),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(8),
-                        child: LinearProgressIndicator(
+                        child: AnimatedProgressBar(
                           value: summary.overallProgress,
                           minHeight: 8,
                           backgroundColor: Colors.grey.withValues(alpha: 0.2),
-                          valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primary),
+                          color: AppColors.primary,
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -244,232 +299,256 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
                   );
                 }
 
-                return ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: goals.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final goal = goals[index];
-                    final progress = goal.targetAmount > 0
-                        ? (goal.currentAmount / goal.targetAmount).clamp(0.0, 1.0)
-                        : 0.0;
-                    final remaining = (goal.targetAmount - goal.currentAmount).clamp(0.0, double.infinity);
-                    final goalColor = Color(goal.colorValue);
+                return AnimatedSize(
+                  duration: const Duration(milliseconds: 280),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  clipBehavior: Clip.none,
+                  child: ListView.separated(
+                    clipBehavior: Clip.none,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: goals.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    itemBuilder: (context, index) {
+                      final goal = goals[index];
+                      final progress = goal.targetAmount > 0
+                          ? (goal.currentAmount / goal.targetAmount).clamp(0.0, 1.0)
+                          : 0.0;
+                      final remaining = (goal.targetAmount - goal.currentAmount).clamp(0.0, double.infinity);
+                      final goalColor = Color(goal.colorValue);
+                      final looksCompleted = goal.isCompleted && goal.id != _pendingGoalId;
+                      final justReached = goal.id == _celebratedGoalId;
 
-                    // Calculation for monthly required savings
-                    String? monthlySavingEstimate;
-                    if (goal.targetDate != null && !goal.isCompleted && remaining > 0) {
-                      final now = DateTime.now();
-                      final daysLeft = goal.targetDate!.difference(now).inDays;
-                      if (daysLeft > 0) {
-                        final monthsLeft = (daysLeft / 30.44).clamp(1.0, 120.0);
-                        final monthlyNeed = remaining / monthsLeft;
-                        monthlySavingEstimate = '${CurrencyFormatter.format(monthlyNeed)}/mo needed (${daysLeft}d left)';
+                      // Calculation for monthly required savings
+                      String? monthlySavingEstimate;
+                      if (goal.targetDate != null && !goal.isCompleted && remaining > 0) {
+                        final now = DateTime.now();
+                        final daysLeft = goal.targetDate!.difference(now).inDays;
+                        if (daysLeft > 0) {
+                          final monthsLeft = (daysLeft / 30.44).clamp(1.0, 120.0);
+                          final monthlyNeed = remaining / monthsLeft;
+                          monthlySavingEstimate = '${CurrencyFormatter.format(monthlyNeed)}/mo needed (${daysLeft}d left)';
+                        }
                       }
-                    }
 
-                    return Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(18),
-                        onTap: () => _showGoalDetailsSheet(goal),
-                        child: Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(
-                              color: goal.isCompleted
-                                  ? AppColors.income.withValues(alpha: 0.5)
-                                  : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                      return Material(
+                        key: _goalCardKeys.putIfAbsent(goal.id, GlobalKey.new),
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () => _showGoalDetailsSheet(goal),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 350),
+                            curve: Curves.easeOut,
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: looksCompleted
+                                    ? AppColors.income.withValues(alpha: justReached ? 1 : 0.5)
+                                    : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.income.withValues(alpha: justReached ? 0.25 : 0),
+                                  spreadRadius: justReached ? 3 : 0,
+                                ),
+                              ],
                             ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(10),
-                                    decoration: BoxDecoration(
-                                      color: goalColor.withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color: goalColor.withValues(alpha: 0.15),
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: Icon(_getGoalIcon(goal.iconName), color: goalColor, size: 22),
                                     ),
-                                    child: Icon(_getGoalIcon(goal.iconName), color: goalColor, size: 22),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                goal.name,
-                                                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                                                overflow: TextOverflow.ellipsis,
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  goal.name,
+                                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
                                               ),
-                                            ),
-                                            if (goal.isCompleted) ...[
-                                              const SizedBox(width: 6),
-                                              const Icon(Icons.check_circle_rounded, color: AppColors.income, size: 16),
+                                              if (goal.isCompleted) ...[
+                                                const SizedBox(width: 6),
+                                                AnimatedScale(
+                                                  scale: looksCompleted ? 1 : 0,
+                                                  duration: const Duration(milliseconds: 450),
+                                                  curve: Curves.elasticOut,
+                                                  child: const Icon(Icons.check_circle_rounded, color: AppColors.income, size: 16),
+                                                ),
+                                              ],
                                             ],
+                                          ),
+                                          if (monthlySavingEstimate != null) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              monthlySavingEstimate,
+                                              style: const TextStyle(fontSize: 11, color: AppColors.primary, fontWeight: FontWeight.w600),
+                                            ),
+                                          ] else if (goal.targetDate != null) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Target: ${DateFormat.yMMMd().format(goal.targetDate!)}',
+                                              style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                            ),
                                           ],
-                                        ),
-                                        if (monthlySavingEstimate != null) ...[
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            monthlySavingEstimate,
-                                            style: const TextStyle(fontSize: 11, color: AppColors.primary, fontWeight: FontWeight.w600),
-                                          ),
-                                        ] else if (goal.targetDate != null) ...[
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            'Target: ${DateFormat.yMMMd().format(goal.targetDate!)}',
-                                            style: const TextStyle(fontSize: 11, color: Colors.grey),
-                                          ),
                                         ],
+                                      ),
+                                    ),
+                                    PopupMenuButton<String>(
+                                      onSelected: (action) async {
+                                        if (action == 'details') {
+                                          _showGoalDetailsSheet(goal);
+                                        } else if (action == 'edit') {
+                                          _showAddGoalDialog(editGoal: goal);
+                                        } else if (action == 'delete') {
+                                          final recycleRepo = ref.read(recycleBinRepositoryProvider);
+                                          final recycleId = await recycleRepo.moveGoalToRecycleBin(goal.id);
+
+                                          Sonner.success(
+                                            'Moved "${goal.name}" to Recycle Bin',
+                                            description: 'Tap undo to restore or find it in Settings > Recycle Bin',
+                                            undoLabel: 'UNDO',
+                                            onUndo: () async {
+                                              if (recycleId.isNotEmpty) {
+                                                await recycleRepo.restoreItem(recycleId);
+                                                Sonner.success('Restored "${goal.name}"');
+                                              }
+                                            },
+                                          );
+                                        }
+                                      },
+                                      itemBuilder: (context) => [
+                                        const PopupMenuItem(
+                                          value: 'details',
+                                          child: Row(
+                                            children: [
+                                              Icon(Icons.history_rounded, size: 16),
+                                              SizedBox(width: 8),
+                                              Text('History & Details'),
+                                            ],
+                                          ),
+                                        ),
+                                        const PopupMenuItem(
+                                          value: 'edit',
+                                          child: Row(
+                                            children: [
+                                              Icon(Icons.edit_outlined, size: 16),
+                                              SizedBox(width: 8),
+                                              Text('Edit Goal'),
+                                            ],
+                                          ),
+                                        ),
+                                        const PopupMenuItem(
+                                          value: 'delete',
+                                          child: Row(
+                                            children: [
+                                              Icon(Icons.delete_outline_rounded, size: 16, color: Colors.red),
+                                              SizedBox(width: 8),
+                                              Text('Delete Goal', style: TextStyle(color: Colors.red)),
+                                            ],
+                                          ),
+                                        ),
                                       ],
                                     ),
-                                  ),
-                                  PopupMenuButton<String>(
-                                    onSelected: (action) async {
-                                      if (action == 'details') {
-                                        _showGoalDetailsSheet(goal);
-                                      } else if (action == 'edit') {
-                                        _showAddGoalDialog(editGoal: goal);
-                                      } else if (action == 'delete') {
-                                        final recycleRepo = ref.read(recycleBinRepositoryProvider);
-                                        final recycleId = await recycleRepo.moveGoalToRecycleBin(goal.id);
-
-                                        Sonner.success(
-                                          'Moved "${goal.name}" to Recycle Bin',
-                                          description: 'Tap undo to restore or find it in Settings > Recycle Bin',
-                                          undoLabel: 'UNDO',
-                                          onUndo: () async {
-                                            if (recycleId.isNotEmpty) {
-                                              await recycleRepo.restoreItem(recycleId);
-                                              Sonner.success('Restored "${goal.name}"');
-                                            }
-                                          },
-                                        );
-                                      }
-                                    },
-                                    itemBuilder: (context) => [
-                                      const PopupMenuItem(
-                                        value: 'details',
-                                        child: Row(
-                                          children: [
-                                            Icon(Icons.history_rounded, size: 16),
-                                            SizedBox(width: 8),
-                                            Text('History & Details'),
-                                          ],
-                                        ),
-                                      ),
-                                      const PopupMenuItem(
-                                        value: 'edit',
-                                        child: Row(
-                                          children: [
-                                            Icon(Icons.edit_outlined, size: 16),
-                                            SizedBox(width: 8),
-                                            Text('Edit Goal'),
-                                          ],
-                                        ),
-                                      ),
-                                      const PopupMenuItem(
-                                        value: 'delete',
-                                        child: Row(
-                                          children: [
-                                            Icon(Icons.delete_outline_rounded, size: 16, color: Colors.red),
-                                            SizedBox(width: 8),
-                                            Text('Delete Goal', style: TextStyle(color: Colors.red)),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 14),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      '${CurrencyFormatter.format(goal.currentAmount)} of ${CurrencyFormatter.format(goal.targetAmount)}',
-                                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    '${(progress * 100).toStringAsFixed(1)}%',
-                                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: goalColor),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: LinearProgressIndicator(
-                                  value: progress,
-                                  minHeight: 8,
-                                  backgroundColor: isDark ? Colors.white10 : Colors.black12,
-                                  valueColor: AlwaysStoppedAnimation<Color>(goalColor),
+                                  ],
                                 ),
-                              ),
-                              const SizedBox(height: 12),
-                              Wrap(
-                                alignment: WrapAlignment.spaceBetween,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 8,
-                                runSpacing: 6,
-                                children: [
-                                  TextButton.icon(
-                                    onPressed: () => _showGoalDetailsSheet(goal),
-                                    icon: const Icon(Icons.history_rounded, size: 16),
-                                    label: const Text('History', style: TextStyle(fontSize: 12)),
-                                    style: TextButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                      visualDensity: VisualDensity.compact,
+                                const SizedBox(height: 14),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${CurrencyFormatter.format(goal.currentAmount)} of ${CurrencyFormatter.format(goal.targetAmount)}',
+                                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      '${(progress * 100).toStringAsFixed(1)}%',
+                                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: goalColor),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: AnimatedProgressBar(
+                                    key: ValueKey(goal.id),
+                                    value: progress,
+                                    minHeight: 8,
+                                    backgroundColor: isDark ? Colors.white10 : Colors.black12,
+                                    color: goalColor,
                                   ),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 6,
-                                    children: [
-                                      OutlinedButton.icon(
-                                        onPressed: () => _showDepositWithdrawDialog(goal, isDeposit: false),
-                                        icon: const Icon(Icons.remove_rounded, size: 15),
-                                        label: const Text('Withdraw', style: TextStyle(fontSize: 11)),
-                                        style: OutlinedButton.styleFrom(
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                                          visualDensity: VisualDensity.compact,
-                                        ),
+                                ),
+                                const SizedBox(height: 12),
+                                Wrap(
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    TextButton.icon(
+                                      onPressed: () => _showGoalDetailsSheet(goal),
+                                      icon: const Icon(Icons.history_rounded, size: 16),
+                                      label: const Text('History', style: TextStyle(fontSize: 12)),
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        visualDensity: VisualDensity.compact,
                                       ),
-                                      ElevatedButton.icon(
-                                        onPressed: () => _showDepositWithdrawDialog(goal, isDeposit: true),
-                                        icon: const Icon(Icons.add_rounded, size: 15),
-                                        label: const Text('Deposit', style: TextStyle(fontSize: 11)),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: goalColor,
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                                          visualDensity: VisualDensity.compact,
+                                    ),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      children: [
+                                        OutlinedButton.icon(
+                                          onPressed: () => _showDepositWithdrawDialog(goal, isDeposit: false),
+                                          icon: const Icon(Icons.remove_rounded, size: 15),
+                                          label: const Text('Withdraw', style: TextStyle(fontSize: 11)),
+                                          style: OutlinedButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                                            visualDensity: VisualDensity.compact,
+                                          ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ],
+                                        ElevatedButton.icon(
+                                          onPressed: () => _showDepositWithdrawDialog(goal, isDeposit: true),
+                                          icon: const Icon(Icons.add_rounded, size: 15),
+                                          label: const Text('Deposit', style: TextStyle(fontSize: 11)),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: goalColor,
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                                            visualDensity: VisualDensity.compact,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 );
               },
               loading: () => const Center(child: CircularProgressIndicator()),
@@ -677,11 +756,11 @@ class _GoalDetailsSheet extends ConsumerWidget {
                           const SizedBox(height: 14),
                           ClipRRect(
                             borderRadius: BorderRadius.circular(8),
-                            child: LinearProgressIndicator(
+                            child: AnimatedProgressBar(
                               value: progress,
                               minHeight: 10,
                               backgroundColor: Colors.grey.withValues(alpha: 0.2),
-                              valueColor: AlwaysStoppedAnimation<Color>(goalColor),
+                              color: goalColor,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -1565,6 +1644,9 @@ class _DepositWithdrawSheetState extends ConsumerState<_DepositWithdrawSheet> {
                           if (amount <= 0) return;
 
                           final note = _notesController.text.trim().isEmpty ? null : _notesController.text.trim();
+                          final reached = isDeposit &&
+                              !widget.goal.isCompleted &&
+                              widget.goal.currentAmount + amount >= widget.goal.targetAmount;
 
                           if (isDeposit) {
                             await ref.read(goalRepositoryProvider).depositToGoal(
@@ -1573,9 +1655,6 @@ class _DepositWithdrawSheetState extends ConsumerState<_DepositWithdrawSheet> {
                                   date: _transactionDate,
                                   notes: note,
                                 );
-                            if (widget.goal.currentAmount + amount >= widget.goal.targetAmount) {
-                              ref.read(appReviewServiceProvider).recordGoalCompleted();
-                            }
                           } else {
                             await ref.read(goalRepositoryProvider).withdrawFromGoal(
                                   widget.goal.id,
@@ -1586,7 +1665,9 @@ class _DepositWithdrawSheetState extends ConsumerState<_DepositWithdrawSheet> {
                           }
 
                           if (context.mounted) {
-                            Navigator.pop(context);
+                            Navigator.pop(context, reached);
+                            // The goals screen celebrates a reached goal.
+                            if (reached) return;
                             Sonner.success(
                               isDeposit ? 'Deposited to "${widget.goal.name}"' : 'Withdrawn from "${widget.goal.name}"',
                               description: CurrencyFormatter.format(amount),

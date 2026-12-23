@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/animated_progress_bar.dart';
 import '../../../budgets/presentation/screens/budgets_screen.dart';
 import '../../../debts/presentation/screens/debts_screen.dart';
 import '../../../goals/presentation/screens/goals_screen.dart';
@@ -673,12 +674,12 @@ class _PillarCardState extends State<_PillarCard> {
                   // Progress Bar
                   ClipRRect(
                     borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
+                    child: AnimatedProgressBar(
                       value: pillar.score / 100.0,
                       backgroundColor: widget.isDark
                           ? Colors.white.withValues(alpha: 0.08)
                           : Colors.black.withValues(alpha: 0.06),
-                      valueColor: AlwaysStoppedAnimation<Color>(pillar.statusColor),
+                      color: pillar.statusColor,
                       minHeight: 6,
                     ),
                   ),

@@ -10,6 +10,23 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - `Fixed` - for any bug fixes.
 - `Other` - for technical and release chores.
 
+## [v1.13.0] - 2026-12-23
+### Added
+- **Goal celebration**: reaching a savings goal now fills the bar, pops the tick with a short confetti burst and a firm vibration, and shows its own "Goal reached" message. The goal stays under "In Progress" for a moment before it moves out.
+- **New transaction reveal**: a transaction you just saved slides into Recent Transactions with a brief highlight.
+
+### Improved
+- **Balance ticker**: digits roll up when the balance rises and down when it falls, and stay lined up when the amount gains or loses a digit. Screen readers now read the whole amount.
+- **Progress bars** (budgets, goals, debts, category spending, health score): bars and their colours glide to the new value. Changes made while a screen is hidden play when you open it.
+- **Toasts**: messages slide in and out instead of popping.
+- **Bottom navigation**: a quick fade and a light haptic when you switch tabs.
+
+### Changed
+- The Play Store review prompt for a completed goal now waits until the celebration ends, and further deposits to a goal that is already complete no longer count towards it.
+- **What's New in Lumina** (Settings › About & Support) now shows the v1.13 highlights.
+
+---
+
 ## [v1.12.1] - 2026-11-27
 ### Fixed
 - **Feedback & Bug Report sheet** (based on user feedback):

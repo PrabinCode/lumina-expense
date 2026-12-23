@@ -125,6 +125,7 @@ class NetWorthBreakdownSheet extends ConsumerWidget {
                           fit: BoxFit.scaleDown,
                           child: RollingTicker(
                             text: CurrencyFormatter.format(totalNetWorth, mask: isMasked),
+                            value: totalNetWorth,
                             style: TextStyle(
                               fontSize: 28,
                               fontWeight: FontWeight.w800,

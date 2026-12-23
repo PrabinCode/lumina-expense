@@ -140,7 +140,10 @@ class TotalBalanceCard extends ConsumerWidget {
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: RollingTicker(
+                // Show the first loaded balance as is, without rolling up from 0.
+                key: ValueKey(accountsAsync.hasValue),
                 text: CurrencyFormatter.format(totalNetWorth, mask: isMasked),
+                value: totalNetWorth,
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 32,

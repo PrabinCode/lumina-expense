@@ -8,6 +8,7 @@ import '../../../../core/database/app_database.dart';
 import '../../../../core/providers/currency_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../../core/widgets/animated_progress_bar.dart';
 import '../../../../core/widgets/sonner_toast.dart';
 import '../../../recycle_bin/data/recycle_bin_repository.dart';
 import '../../data/debt_repository.dart';
@@ -532,11 +533,12 @@ class _DebtDetailsSheet extends ConsumerWidget {
                           const SizedBox(height: 14),
                           ClipRRect(
                             borderRadius: BorderRadius.circular(8),
-                            child: LinearProgressIndicator(
+                            child: AnimatedProgressBar(
+                              key: ValueKey(debt.id),
                               value: progress,
                               minHeight: 8,
                               backgroundColor: Colors.grey.withValues(alpha: 0.2),
-                              valueColor: AlwaysStoppedAnimation<Color>(isLent ? AppColors.income : AppColors.primary),
+                              color: isLent ? AppColors.income : AppColors.primary,
                             ),
                           ),
                           const SizedBox(height: 6),

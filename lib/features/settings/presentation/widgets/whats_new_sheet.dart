@@ -29,34 +29,34 @@ class WhatsNewSheet extends ConsumerWidget {
 
     final features = [
       (
-        icon: Icons.edit_note_rounded,
+        icon: Icons.emoji_events_rounded,
         color: const Color(0xFF10B981),
-        title: 'No More Lost Drafts',
-        description: 'Adding a transaction or writing feedback? Pressing Back or tapping outside now asks before discarding what you entered. Edits only prompt if you actually changed something.',
+        title: 'Celebrate Your Goals',
+        description: 'Reach a savings goal and the bar fills up, the tick pops in and confetti bursts, with its own "Goal reached" message.',
       ),
       (
-        icon: Icons.vertical_align_bottom_rounded,
+        icon: Icons.trending_up_rounded,
         color: const Color(0xFF3B82F6),
-        title: 'Buttons Stay Above the Nav Bar',
-        description: 'Feedback, Analytics, Budgets, Recycle Bin, Theme and Net Worth sheets keep their bottom buttons fully visible on edge-to-edge phones.',
+        title: 'A Balance That Moves With You',
+        description: 'Digits roll up when money comes in and down when it goes out. Hiding your balance is still instant.',
       ),
       (
-        icon: Icons.delete_sweep_rounded,
-        color: const Color(0xFFEF4444),
-        title: 'Swipe-to-Delete Confirmation',
-        description: 'Swiping left asks "Move to Recycle Bin?" first. Tick "Don\'t ask me again" to keep instant delete; change it anytime in App Preferences.',
-      ),
-      (
-        icon: Icons.swipe_rounded,
-        color: const Color(0xFFF59E0B),
-        title: 'Quick Gestures & App Tour',
-        description: 'A new animated onboarding slide shows swipe and long-press gestures, and Settings › App Tour & Guide explains every feature with "Go there" shortcuts.',
-      ),
-      (
-        icon: Icons.phone_android_rounded,
+        icon: Icons.playlist_add_check_rounded,
         color: const Color(0xFF8B5CF6),
-        title: 'Ready for Android 15 & 16',
-        description: 'Edge-to-edge display, rotation on tablets and foldables, and smaller, faster release builds.',
+        title: 'Spot What You Just Added',
+        description: 'A transaction you save slides into Recent Transactions with a brief highlight.',
+      ),
+      (
+        icon: Icons.linear_scale_rounded,
+        color: const Color(0xFFF59E0B),
+        title: 'Smoother Progress Bars',
+        description: 'Budgets, goals, debts and category spending glide to their new value, even if the change happened on another screen.',
+      ),
+      (
+        icon: Icons.touch_app_rounded,
+        color: const Color(0xFFEC4899),
+        title: 'Polished All Over',
+        description: 'Messages slide in and out, and tabs switch with a quick fade and a light tap. Turn on "Remove animations" on your phone to keep things still.',
       ),
     ];
 
